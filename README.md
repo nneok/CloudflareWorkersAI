@@ -175,3 +175,4 @@ Production 与 Preview 的环境变量是分开的。需要让预览环境也调
 ## 技术栈
 
 Cloudflare Pages + Pages Functions（ES module）+ 可选 Workers KV；前端为原生 HTML/CSS/JavaScript，无构建步骤。
+
