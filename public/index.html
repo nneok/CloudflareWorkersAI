@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CF AI Panel · Cloudflare Workers AI 管理面板</title>
+<style>
+  :root {
+    --bg: #0b0f1a;
+    --bg-soft: #111827;
+    --card: #151d2e;
+    --card-hover: #1b2538;
+    --border: #263247;
+    --text: #e8edf7;
+    --muted: #8c9bb5;
+    --primary: #7c5cff;
+    --primary-light: #9d86ff;
+    --cyan: #22d3ee;
+    --green: #34d399;
+    --red: #f87171;
+    --amber: #fbbf24;
+    --radius: 14px;
+    --shadow: 0 10px 30px rgba(0,0,0,.25);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+  .app { display: flex; min-height: 100vh; }
+
+  /* 侧边栏 */
+  .sidebar {
+    width: 232px; flex: 0 0 232px;
+    background: linear-gradient(180deg, #0e1424 0%, #0b0f1a 100%);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    position: sticky; top: 0; height: 100vh;
+  }
+  .brand { padding: 24px 20px 18px; display: flex; align-items: center; gap: 11px; }
+  .brand-logo {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--primary), var(--cyan));
+    display: grid; place-items: center; font-weight: 800; font-size: 17px; color: #fff;
+    box-shadow: 0 4px 16px rgba(124,92,255,.4);
+  }
+  .brand-text strong { display: block; font-size: 15px; letter-spacing: .3px; }
+  .brand-text span { font-size: 11px; color: var(--muted); }
+  .nav { padding: 8px 12px; flex: 1; }
+  .nav button {
+    width: 100%; display: flex; align-items: center; gap: 11px;
+    padding: 11px 13px; margin-bottom: 4px; border: 0; border-radius: 10px;
+    background: transparent; color: var(--muted); font-size: 13.5px; cursor: pointer;
+    text-align: left; transition: .18s;
+  }
+  .nav button:hover { background: var(--card); color: var(--text); }
+  .nav button.active {
+    background: linear-gradient(90deg, rgba(124,92,255,.22), rgba(124,92,255,.05));
+    color: #fff; box-shadow: inset 3px 0 0 var(--primary);
+  }
+  .nav .icon { width: 18px; text-align: center; font-size: 15px; }
+  .sidebar-foot { padding: 16px 18px 20px; border-top: 1px solid var(--border); }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px;
+    padding: 5px 10px; border-radius: 20px; background: var(--card); color: var(--muted);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+  .dot.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+  /* 主区域 */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .topbar {
+    height: 64px; flex: 0 0 64px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 28px; background: rgba(11,15,26,.85); backdrop-filter: blur(8px);
+    position: sticky; top: 0; z-index: 10;
+  }
+  .topbar h1 { font-size: 17px; font-weight: 650; }
+  .topbar .sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .topbar-right { display: flex; align-items: center; gap: 14px; }
+  .badge { font-size: 11.5px; padding: 5px 11px; border-radius: 20px; border: 1px solid var(--border); color: var(--muted); }
+  .badge.demo { border-color: rgba(251,191,36,.4); color: var(--amber); background: rgba(251,191,36,.08); }
+  .badge.live { border-color: rgba(52,211,153,.4); color: var(--green); background: rgba(52,211,153,.08); }
+  .content { padding: 26px 28px 48px; max-width: 1400px; width: 100%; margin: 0 auto; }
+  .view { display: none; }
+  .view.active { display: block; animation: fade .25s ease; }
+  @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  /* 通用组件 */
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); }
+  .grid { display: grid; gap: 16px; }
+  .grid-4 { grid-template-columns: repeat(4, 1fr); }
+  .grid-2 { grid-template-columns: repeat(2, 1fr); }
+  .section-title { font-size: 15px; font-weight: 650; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+  .section-desc { font-size: 12.5px; color: var(--muted); margin-bottom: 18px; }
+  .page-head { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 22px; gap: 16px; flex-wrap: wrap; }
+  .page-head h2 { font-size: 20px; font-weight: 680; }
+  .page-head p { color: var(--muted); font-size: 13px; margin-top: 3px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 9px 15px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--card); color: var(--text); font-size: 13px; cursor: pointer; transition: .18s;
+  }
+  .btn:hover { border-color: var(--primary); background: var(--card-hover); }
+  .btn.primary { background: linear-gradient(135deg, var(--primary), #5b7cff); border-color: transparent; color: #fff; font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.sm { padding: 6px 11px; font-size: 12px; }
+  .btn.danger:hover { border-color: var(--red); color: var(--red); }
+
+  input, select, textarea {
+    width: 100%; background: var(--bg-soft); border: 1px solid var(--border);
+    color: var(--text); border-radius: 9px; padding: 10px 12px; font-size: 13px; outline: none; transition: .18s;
+    font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(124,92,255,.12); }
+  textarea { resize: vertical; min-height: 110px; line-height: 1.6; }
+  label { display: block; font-size: 12.5px; color: var(--muted); margin-bottom: 7px; font-weight: 550; }
+  .field { margin-bottom: 16px; }
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; }
+
+  /* 统计卡 */
+  .stat { position: relative; overflow: hidden; }
+  .stat::after { content: ''; position: absolute; right: -20px; top: -20px; width: 90px; height: 90px; border-radius: 50%; background: var(--primary); opacity: .07; }
+  .stat .label { font-size: 12px; color: var(--muted); }
+  .stat .value { font-size: 29px; font-weight: 700; margin: 6px 0 2px; letter-spacing: -.5px; }
+  .stat .hint { font-size: 11.5px; color: var(--muted); }
+  .stat .stat-icon { position: absolute; right: 18px; top: 18px; font-size: 20px; opacity: .55; }
+
+  /* 条形图 */
+  .bars { display: flex; flex-direction: column; gap: 11px; }
+  .bar-row { display: grid; grid-template-columns: 150px 1fr 42px; align-items: center; gap: 10px; font-size: 12px; }
+  .bar-row .name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-track { height: 8px; background: var(--bg-soft); border-radius: 6px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--primary), var(--cyan)); transition: width .5s; }
+  .bar-row .num { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+
+  /* 表格 */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; color: var(--muted); font-weight: 550; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 11px 12px; border-bottom: 1px solid rgba(38,50,71,.5); }
+  tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: rgba(124,92,255,.04); }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 6px; background: rgba(124,92,255,.12); color: var(--primary-light); border: 1px solid rgba(124,92,255,.2); }
+  .tag.green { background: rgba(52,211,153,.12); color: var(--green); border-color: rgba(52,211,153,.25); }
+  .tag.red { background: rgba(248,113,113,.12); color: var(--red); border-color: rgba(248,113,113,.25); }
+  .tag.gray { background: rgba(140,155,181,.12); color: var(--muted); border-color: rgba(140,155,181,.2); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+  .empty { text-align: center; color: var(--muted); padding: 36px 10px; font-size: 13px; }
+
+  /* 模型卡片 */
+  .filters { display: flex; gap: 10px; margin-bottom: 18px; flex-wrap: wrap; }
+  .filters input { max-width: 300px; }
+  .filters select { max-width: 200px; }
+  .model-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+  .model-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 17px; transition: .18s; }
+  .model-card:hover { border-color: var(--primary); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+  .model-card h3 { font-size: 14px; margin-bottom: 6px; display: flex; align-items: center; gap: 7px; }
+  .model-id { font-size: 11px; color: var(--primary-light); cursor: pointer; display: flex; align-items: center; gap: 6px; margin-bottom: 9px; }
+  .model-id:hover { text-decoration: underline; }
+  .model-desc { font-size: 12px; color: var(--muted); min-height: 36px; margin-bottom: 12px; }
+  .model-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 13px; }
+  .model-foot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border); padding-top: 11px; }
+  .model-task { font-size: 11px; color: var(--muted); }
+
+  /* 测试台 */
+  .play-layout { display: grid; grid-template-columns: 400px 1fr; gap: 18px; align-items: start; }
+  .result-box { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-height: 260px; max-height: 520px; overflow: auto; }
+  .result-text { white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.75; }
+  .result-img { max-width: 100%; max-height: 380px; border-radius: 10px; display: block; margin: 0 auto; }
+  .result-vec { font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--cyan); word-break: break-all; }
+  .result-meta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--border); }
+  .result-meta .tag { font-size: 11px; }
+  .spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .notice { padding: 11px 14px; border-radius: 10px; font-size: 12.5px; margin-bottom: 18px; border: 1px solid; }
+  .notice.warn { background: rgba(251,191,36,.08); border-color: rgba(251,191,36,.3); color: var(--amber); }
+  .notice.info { background: rgba(34,211,238,.07); border-color: rgba(34,211,238,.25); color: var(--cyan); }
+  .kv { display: flex; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+  .kv:last-child { border-bottom: 0; }
+  .kv .k { color: var(--muted); }
+  .kv .v { font-family: ui-monospace, monospace; }
+
+  .toast { position: fixed; bottom: 24px; right: 24px; padding: 12px 18px; border-radius: 10px; background: #1e2a40; border: 1px solid var(--primary); color: #fff; font-size: 13px; box-shadow: var(--shadow); z-index: 99; opacity: 0; transform: translateY(10px); pointer-events: none; transition: .25s; }
+  .toast.show { opacity: 1; transform: none; }
+
+  @media (max-width: 1000px) {
+    .grid-4 { grid-template-columns: repeat(2, 1fr); }
+    .play-layout { grid-template-columns: 1fr; }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 720px) {
+    .sidebar { width: 60px; flex-basis: 60px; }
+    .brand-text, .nav button span.txt, .sidebar-foot { display: none; }
+    .nav button { justify-content: center; }
+    .content { padding: 20px 16px; }
+    .grid-4 { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">CF</div>
+      <div class="brand-text"><strong>CF AI Panel</strong><span>Workers AI 管理面板</span></div>
+    </div>
+    <nav class="nav" id="nav">
+      <button data-view="dashboard" class="active"><span class="icon">◈</span><span class="txt">概览</span></button>
+      <button data-view="models"><span class="icon">▦</span><span class="txt">模型浏览器</span></button>
+      <button data-view="playground"><span class="icon">▷</span><span class="txt">API 测试台</span></button>
+      <button data-view="keys"><span class="icon">⚿</span><span class="txt">API Key 管理</span></button>
+      <button data-view="logs"><span class="icon">≡</span><span class="txt">用量与日志</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="status-pill"><span class="dot" id="sideDot"></span><span id="sideStatus">检测中…</span></div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h1 id="pageTitle">概览</h1>
+        <div class="sub" id="pageSub">Cloudflare Workers AI 调用总览</div>
+      </div>
+      <div class="topbar-right">
+        <span class="badge" id="modeBadge">检测中…</span>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- 概览 -->
+      <section class="view active" id="view-dashboard">
+        <div class="page-head">
+          <div><h2>调用概览</h2><p>所有通过本面板发起的 API 调用统计</p></div>
+          <button class="btn" onclick="loadDashboard()">↻ 刷新</button>
+        </div>
+        <div id="demoNotice"></div>
+        <div class="grid grid-4" style="margin-bottom:18px">
+          <div class="card stat"><div class="label">总调用次数</div><div class="value" id="stTotal">0</div><div class="hint">累计请求数</div><div class="stat-icon">◈</div></div>
+          <div class="card stat"><div class="label">成功率</div><div class="value" id="stRate">0%</div><div class="hint" id="stOkFail">成功 0 · 失败 0</div><div class="stat-icon">✓</div></div>
+          <div class="card stat"><div class="label">Token 消耗</div><div class="value" id="stTokens">0</div><div class="hint">输入 + 输出合计</div><div class="stat-icon">◐</div></div>
+          <div class="card stat"><div class="label">平均耗时</div><div class="value" id="stMs">0<small style="font-size:14px;color:var(--muted)"> ms</small></div><div class="hint">单次请求平均</div><div class="stat-icon">⏱</div></div>
+        </div>
+        <div class="grid grid-2">
+          <div class="card">
+            <div class="section-title">调用分类分布</div>
+            <div class="section-desc">按任务类型的请求占比</div>
+            <div class="bars" id="dashBars"></div>
+          </div>
+          <div class="card">
+            <div class="section-title">最近调用</div>
+            <div class="section-desc">最近 5 条请求记录</div>
+            <div class="table-wrap" id="dashRecent"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模型浏览器 -->
+      <section class="view" id="view-models">
+        <div class="page-head">
+          <div><h2>模型浏览器</h2><p>浏览 Workers AI 可用模型，按名称与任务筛选</p></div>
+          <button class="btn primary" onclick="loadModels()">↻ 刷新模型</button>
+        </div>
+        <div id="modelDemoNotice"></div>
+        <div class="filters">
+          <input id="modelSearch" placeholder="搜索模型名称、ID 或描述…" oninput="debounceModels()">
+          <select id="modelTask" onchange="loadModels()"><option value="all">全部任务类型</option></select>
+          <span class="badge" id="modelCount" style="align-self:center">—</span>
+        </div>
+        <div class="model-grid" id="modelGrid"></div>
+      </section>
+
+      <!-- API 测试台 -->
+      <section class="view" id="view-playground">
+        <div class="page-head">
+          <div><h2>API 测试台</h2><p>选择模型并实时发起推理调用</p></div>
+          <button class="btn" onclick="loadPlaygroundModels()">↻ 刷新模型列表</button>
+        </div>
+        <div class="play-layout">
+          <div class="card">
+            <div class="field">
+              <label>选择模型</label>
+              <select id="playModel" onchange="onPlayModelChange()"></select>
+            </div>
+            <div class="field">
+              <label>任务类型（自动识别，可修改）</label>
+              <select id="playCategory">
+                <option value="text">文本生成 / 对话</option>
+                <option value="text-to-image">文本生成图像</option>
+                <option value="embeddings">文本嵌入</option>
+              </select>
+            </div>
+            <div class="field" id="promptField">
+              <label>提示词 / 输入内容</label>
+              <textarea id="playPrompt" placeholder="输入你的问题或提示词…"></textarea>
+            </div>
+            <div class="field" id="chatField" style="display:none">
+              <label>对话消息（每行一条，格式：角色: 内容）</label>
+              <textarea id="playMessages" placeholder="user: 你好&#10;assistant: 你好！有什么可以帮你？&#10;user: 介绍一下 Cloudflare"></textarea>
+            </div>
+            <div class="field" id="embedField" style="display:none">
+              <label>待嵌入文本（每行一条）</label>
+              <textarea id="playEmbed" placeholder="Cloudflare Workers AI 让推理运行在边缘节点。&#10;第二文本…"></textarea>
+            </div>
+            <div class="row" id="paramRow">
+              <div class="field"><label>max_tokens</label><input id="playMaxTokens" type="number" value="512" min="1"></div>
+              <div class="field"><label>temperature</label><input id="playTemp" type="number" value="0.7" step="0.1" min="0" max="2"></div>
+            </div>
+            <button class="btn primary" id="playBtn" style="width:100%" onclick="runInference()">▶ 发起调用</button>
+          </div>
+          <div class="card">
+            <div class="section-title">调用结果</div>
+            <div class="section-desc" id="resultSub">结果将在这里显示</div>
+            <div class="result-box" id="resultBox"><div class="empty">选择模型并输入内容，然后点击「发起调用」</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- API Key 管理 -->
+      <section class="view" id="view-keys">
+        <div class="page-head">
+          <div><h2>API Key 管理</h2><p>凭证保存在服务端 .env 文件，不会发送到浏览器显示明文</p></div>
+          <button class="btn" onclick="loadConfig()">↻ 刷新状态</button>
+        </div>
+        <div class="grid grid-2">
+          <div class="card">
+            <div class="section-title">当前凭证状态</div>
+            <div class="section-desc">来自环境变量或服务端 .env 文件</div>
+            <div class="kv"><span class="k">配置状态</span><span class="v" id="cfgStatus">—</span></div>
+            <div class="kv"><span class="k">Account ID</span><span class="v" id="cfgAccount">—</span></div>
+            <div class="kv"><span class="k">API Token</span><span class="v" id="cfgToken">—</span></div>
+            <div class="kv"><span class="k">配置文件</span><span class="v" id="cfgPath">—</span></div>
+            <div style="margin-top:18px;display:flex;gap:10px">
+              <button class="btn primary" onclick="testConfig()" id="testBtn">⇄ 测试连接</button>
+            </div>
+            <div id="testResult" style="margin-top:14px"></div>
+          </div>
+          <div class="card">
+            <div class="section-title">更新凭证</div>
+            <div class="section-desc">保存后立即生效，无需重启服务</div>
+            <div class="field"><label>Cloudflare Account ID</label><input id="newAccount" placeholder="例如 023e105f4ecef8ad9ca31a8372d0c353"></div>
+            <div class="field"><label>API Token</label><input id="newToken" type="password" placeholder="需要 Workers AI Read / Edit 权限"></div>
+            <button class="btn primary" style="width:100%" onclick="saveConfig()">保存凭证</button>
+            <div class="notice info" style="margin-top:18px;margin-bottom:0">
+              获取方式：Cloudflare 控制台 → 我的个人资料 → API 令牌 → 创建令牌，赋予 <b>Workers AI - Read</b> 与 <b>Workers AI - Edit</b> 权限。Account ID 在 Workers AI 页面右侧栏可复制。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 用量与日志 -->
+      <section class="view" id="view-logs">
+        <div class="page-head">
+          <div><h2>用量与日志</h2><p>调用记录保存在服务端本地文件，最多保留 500 条</p></div>
+          <button class="btn danger" onclick="clearLogs()">清空日志</button>
+        </div>
+        <div class="grid grid-2" style="margin-bottom:18px">
+          <div class="card">
+            <div class="section-title">按模型调用次数</div>
+            <div class="section-desc">Top 10 模型</div>
+            <div class="bars" id="logModelBars"></div>
+          </div>
+          <div class="card">
+            <div class="section-title">按任务类型调用次数</div>
+            <div class="section-desc">Top 10 任务</div>
+            <div class="bars" id="logCatBars"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="section-title">请求日志</div>
+          <div class="section-desc">最近 100 条记录</div>
+          <div class="table-wrap" id="logTable"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(path,opts={}){
+  try{
+    const r=await fetch(path,{headers:{'Content-Type':'application/json',...(opts.headers||{})},...opts});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    return await r.json();
+  }catch(e){ toast('请求失败：'+e.message); throw e; }
+}
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),2600); }
+
+/* 导航 */
+const titles={dashboard:['概览','Cloudflare Workers AI 调用总览'],models:['模型浏览器','浏览可用模型目录'],playground:['API 测试台','实时发起推理调用'],keys:['API Key 管理','管理服务端凭证'],logs:['用量与日志','查看调用统计与请求记录']};
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active');
+  $('view-'+b.dataset.view).classList.add('active');
+  $('pageTitle').textContent=titles[b.dataset.view][0];
+  $('pageSub').textContent=titles[b.dataset.view][1];
+  if(b.dataset.view==='dashboard') loadDashboard();
+  if(b.dataset.view==='models') loadModels();
+  if(b.dataset.view==='playground') loadPlaygroundModels();
+  if(b.dataset.view==='keys') loadConfig();
+  if(b.dataset.view==='logs') loadLogs();
+});
+
+/* 配置状态 */
+let cfgCache=null;
+async function loadConfig(){
+  const c=await api('/api/config'); cfgCache=c;
+  $('cfgStatus').innerHTML=c.configured?'<span class="tag green">已配置 · 真实调用</span>':'<span class="tag" style="color:var(--amber)">未配置 · 演示模式</span>';
+  $('cfgAccount').textContent=c.account_set?c.account_id:'未设置';
+  $('cfgToken').textContent=c.token_set?c.token:'未设置';
+  $('cfgPath').textContent=c.env_file;
+  if(c.platform==='cloudflare-pages'){
+    const old=document.getElementById('workerSecretNote');
+    if(old) old.remove();
+    const saveBtn=document.querySelector('[onclick="saveConfig()"]');
+    if(saveBtn){
+      saveBtn.style.display='none';
+      const note=document.createElement('div');
+      note.id='workerSecretNote';
+      note.className='notice info';
+      note.style.marginTop='14px';
+      note.innerHTML='Pages 凭证通过环境变量配置，无法在页面运行时修改。<br><br>在 Cloudflare 控制台进入本 Pages 项目 → <b>Settings → Environment variables</b>，为 Production 添加 <span class="mono">CF_ACCOUNT_ID</span> 与 <span class="mono">CF_API_TOKEN</span>，保存后重新部署生效。<br><br>本地调试可在项目根目录创建 <b>.dev.vars</b>（参考 .dev.vars.example）。';
+      saveBtn.after(note);
+    }
+    const desc=document.querySelector('#view-keys .card:last-child .section-desc');
+    if(desc) desc.textContent='凭证由 Pages 环境变量注入，页面仅展示脱敏状态';
+  }
+  const b=$('modeBadge');
+  b.className='badge '+(c.configured?'live':'demo');
+  b.textContent=c.configured?'● 真实 API 已连接':'● 演示模式';
+  $('sideDot').className='dot'+(c.configured?' ok':'');
+  $('sideStatus').textContent=c.configured?'真实 API 已连接':'演示模式';
+}
+async function saveConfig(){
+  const account=$('newAccount').value.trim(), token=$('newToken').value.trim();
+  if(!account||!token){ toast('请填写 Account ID 与 API Token'); return; }
+  const r=await api('/api/config',{method:'POST',body:JSON.stringify({account_id:account,token})});
+  if(r.success){ toast(r.message); $('newToken').value=''; loadConfig(); loadPlaygroundModels(); loadModels(); }
+  else toast(r.error||'保存失败');
+}
+async function testConfig(){
+  const b=$('testBtn'); b.disabled=true; b.innerHTML='<span class="spinner"></span> 测试中';
+  try{
+    const r=await api('/api/config/test',{method:'POST'});
+    $('testResult').innerHTML=r.success
+      ? '<div class="notice info" style="margin:0">✓ '+esc(r.message)+'</div>'
+      : '<div class="notice warn" style="margin:0">✗ '+esc(r.error)+'</div>';
+  }finally{ b.disabled=false; b.textContent='⇄ 测试连接'; }
+}
+
+/* 概览 */
+async function loadDashboard(){
+  const s=await api('/api/stats');
+  $('stTotal').textContent=s.total;
+  $('stRate').textContent=s.success_rate+'%';
+  $('stOkFail').textContent=`成功 ${s.success} · 失败 ${s.failed}`;
+  $('stTokens').textContent=s.total_tokens.toLocaleString();
+  $('stMs').innerHTML=s.avg_duration_ms+'<small style="font-size:14px;color:var(--muted)"> ms</small>';
+  $('dashBars').innerHTML=barsHtml(s.by_category);
+  if(!s.recent.length){ $('dashRecent').innerHTML='<div class="empty">还没有调用记录，去 API 测试台发起一次调用吧</div>'; }
+  else{
+    $('dashRecent').innerHTML='<table><thead><tr><th>时间</th><th>模型</th><th>状态</th></tr></thead><tbody>'+
+      s.recent.map(l=>`<tr><td class="mono">${esc(l.time.slice(11,19))}</td><td class="mono" title="${esc(l.model)}">${esc(l.model.split('/').pop())}</td><td><span class="tag ${l.status==='success'?'green':'red'}">${l.status==='success'?'成功':'失败'}</span></td></tr>`).join('')+
+      '</tbody></table>';
+  }
+  const demo=cfgCache&&!cfgCache.configured;
+  $('demoNotice').innerHTML=demo?'<div class="notice warn">当前为<b>演示模式</b>：未配置凭证，模型列表与推理结果为内置模拟数据。'+(cfgCache&&cfgCache.platform==='cloudflare-pages'?'请在 Pages 项目 Settings → Environment variables 中配置 CF_ACCOUNT_ID 与 CF_API_TOKEN 后重新部署。':'前往「API Key 管理」填入真实凭证即可切换为真实调用。')+'</div>':'';
+}
+function barsHtml(items,maxOverride){
+  if(!items||!items.length) return '<div class="empty">暂无数据</div>';
+  const max=maxOverride||Math.max(...items.map(x=>x[1]),1);
+  return items.map(([name,num])=>`<div class="bar-row"><div class="name" title="${esc(name)}">${esc(name)}</div><div class="bar-track"><div class="bar-fill" style="width:${Math.max(4,num/max*100)}%"></div></div><div class="num">${num}</div></div>`).join('');
+}
+
+/* 模型浏览器 */
+let modelTimer=null;
+function debounceModels(){ clearTimeout(modelTimer); modelTimer=setTimeout(loadModels,300); }
+async function loadModels(){
+  const search=$('modelSearch').value.trim(), task=$('modelTask').value;
+  const d=await api(`/api/models?search=${encodeURIComponent(search)}&task=${encodeURIComponent(task)}`);
+  const sel=$('modelTask');
+  if(sel.options.length<=1){ d.tasks.forEach(t=>{ const o=document.createElement('option'); o.value=t; o.textContent=t; sel.appendChild(o); }); }
+  $('modelCount').textContent=`共 ${d.total} 个模型`;
+  $('modelDemoNotice').innerHTML=d.demo?'<div class="notice warn">演示模式：以下为内置示例模型。配置真实凭证后将展示你账户下的完整模型列表。</div>':'';
+  if(!d.models.length){ $('modelGrid').innerHTML='<div class="empty" style="grid-column:1/-1">没有匹配的模型</div>'; return; }
+  $('modelGrid').innerHTML=d.models.map(m=>{
+    const tags=(m.features||[]).map(f=>`<span class="tag gray">${esc(f)}</span>`).join('');
+    return `<div class="model-card">
+      <h3>🤖 ${esc(m.name||m.id)}</h3>
+      <div class="model-id" onclick="copyText('${esc(m.id)}')" title="点击复制">⧉ ${esc(m.id)}</div>
+      <div class="model-desc">${esc(m.description||'暂无描述')}</div>
+      <div class="model-tags"><span class="tag">${esc(m.task||'Other')}</span>${tags}</div>
+      <div class="model-foot"><span class="model-task">${esc((m.categories||[]).join(' · '))}</span>
+      <button class="btn sm" onclick="testModel('${esc(m.id)}','${esc(m.task||'')}')">去测试 →</button></div>
+    </div>`;
+  }).join('');
+}
+function testModel(id,task){
+  let cat='text';
+  const t=(task||'').toLowerCase();
+  if(t.includes('image')) cat='text-to-image';
+  else if(t.includes('embedding')) cat='embeddings';
+  document.querySelector('[data-view="playground"]').click();
+  $('playModel').value=id; $('playCategory').value=cat;
+  onPlayModelChange();
+}
+function copyText(t){ navigator.clipboard?.writeText(t).then(()=>toast('已复制模型 ID')).catch(()=>toast('复制失败')); }
+
+/* 测试台 */
+let playModels=[];
+async function loadPlaygroundModels(){
+  const d=await api('/api/models?task=all');
+  playModels=d.models;
+  const sel=$('playModel');
+  sel.innerHTML=d.models.map(m=>`<option value="${esc(m.id)}">${esc(m.name||m.id)} — ${esc(m.id)}</option>`).join('');
+  if(!$('playModel').value) onPlayModelChange();
+}
+function onPlayModelChange(){
+  const m=playModels.find(x=>x.id===$('playModel').value);
+  if(!m) return;
+  const t=(m.task||'').toLowerCase();
+  let cat='text';
+  if(t.includes('embedding')) cat='embeddings';
+  else if(t.includes('image')) cat='text-to-image';
+  else if(t.includes('speech')||t.includes('translation')||t.includes('summarization')||t.includes('classification')) cat='text';
+  $('playCategory').value=cat;
+  updatePlayFields();
+}
+function updatePlayFields(){
+  const c=$('playCategory').value;
+  $('promptField').style.display=c==='text-to-image'?'block':'none';
+  $('chatField').style.display=c==='text'?'block':'none';
+  $('embedField').style.display=c==='embeddings'?'block':'none';
+  $('paramRow').style.display=c==='text'?'flex':'none';
+}
+$('playCategory').addEventListener('change',updatePlayFields);
+async function runInference(){
+  const model=$('playModel').value;
+  if(!model){ toast('请先选择模型'); return; }
+  const cat=$('playCategory').value;
+  let input={};
+  if(cat==='text-to-image'){
+    const prompt=$('playPrompt').value.trim();
+    if(!prompt){ toast('请输入提示词'); return; }
+    input={prompt,guidance:7.5,num_steps:4};
+  }else if(cat==='embeddings'){
+    const lines=$('playEmbed').value.split('\n').map(x=>x.trim()).filter(Boolean);
+    if(!lines.length){ toast('请输入待嵌入文本'); return; }
+    input={text:lines.length===1?lines[0]:lines};
+  }else{
+    const lines=$('playMessages').value.split('\n').map(x=>x.trim()).filter(Boolean);
+    if(lines.length){
+      const messages=lines.map(line=>{
+        const i=line.indexOf(':');
+        return i>0?{role:line.slice(0,i).trim(),content:line.slice(i+1).trim()}:{role:'user',content:line};
+      });
+      input={messages,max_tokens:Number($('playMaxTokens').value)||512,temperature:Number($('playTemp').value)||0.7};
+    }else{
+      const prompt=$('playPrompt').value.trim();
+      if(!prompt){ toast('请输入提示词或对话消息'); return; }
+      input={prompt,max_tokens:Number($('playMaxTokens').value)||512,temperature:Number($('playTemp').value)||0.7};
+    }
+  }
+  const btn=$('playBtn'); btn.disabled=true; btn.innerHTML='<span class="spinner"></span> 调用中';
+  $('resultBox').innerHTML='<div class="empty">正在调用 '+esc(model)+' …</div>';
+  try{
+    const r=await api('/api/inference',{method:'POST',body:JSON.stringify({model,category:cat,input})});
+    if(!r.success){
+      $('resultBox').innerHTML=`<div class="notice warn" style="margin:0">调用失败：${esc(r.error||'未知错误')}</div>`;
+      $('resultSub').textContent='调用失败'; return;
+    }
+    $('resultSub').textContent=`模型：${model}`;
+    let body='';
+    const res=r.result||{};
+    if(res.image){
+      const mime=res.mime||(res.image.startsWith('PHN2Zy')?'image/svg+xml':'image/png');
+      body=`<img class="result-img" src="data:${mime};base64,${res.image}" alt="生成图像">`;
+    }else if(res.data){
+      body=`<div class="result-vec">${esc(JSON.stringify(res.data).slice(0,1200))}${JSON.stringify(res.data).length>1200?' …（已截断）':''}</div>`;
+    }else if(res.response!==undefined){
+      body=`<div class="result-text">${esc(typeof res.response==='string'?res.response:JSON.stringify(res.response,null,2))}</div>`;
+    }else{
+      body=`<div class="result-vec">${esc(JSON.stringify(res,null,2))}</div>`;
+    }
+    const u=r.usage||{};
+    body+=`<div class="result-meta">
+      <span class="tag green">✓ 成功</span>
+      <span class="tag">${r.duration_ms} ms</span>
+      <span class="tag">输入 ${u.prompt_tokens||0}</span>
+      <span class="tag">输出 ${u.completion_tokens||0}</span>
+      <span class="tag">合计 ${u.total_tokens||0} tokens</span>
+      ${r.demo?'<span class="tag" style="color:var(--amber)">演示数据</span>':''}
+    </div>`;
+    $('resultBox').innerHTML=body;
+  }finally{ btn.disabled=false; btn.textContent='▶ 发起调用'; }
+}
+
+/* 日志 */
+async function loadLogs(){
+  const d=await api('/api/logs?limit=100');
+  const s=await api('/api/stats');
+  $('logModelBars').innerHTML=barsHtml(s.by_model);
+  $('logCatBars').innerHTML=barsHtml(s.by_category);
+  if(!d.logs.length){ $('logTable').innerHTML='<div class="empty">暂无调用记录</div>'; return; }
+  $('logTable').innerHTML='<table><thead><tr><th>时间</th><th>模型</th><th>任务</th><th>状态</th><th>耗时</th><th>Token</th><th>备注</th></tr></thead><tbody>'+
+    d.logs.map(l=>`<tr>
+      <td class="mono">${esc(l.time)}</td>
+      <td class="mono" title="${esc(l.model)}">${esc(l.model.split('/').pop())}</td>
+      <td><span class="tag gray">${esc(l.category)}</span></td>
+      <td><span class="tag ${l.status==='success'?'green':'red'}">${l.status==='success'?'成功':'失败'}</span></td>
+      <td class="mono">${l.duration_ms}ms</td>
+      <td class="mono">${l.total_tokens||0}</td>
+      <td>${l.demo?'<span class="tag" style="color:var(--amber)">演示</span>':''}${l.error?'<span style="color:var(--red)" title="'+esc(l.error)+'">'+esc(String(l.error).slice(0,30))+'</span>':''}</td>
+    </tr>`).join('')+'</tbody></table>';
+}
+async function clearLogs(){
+  if(!confirm('确定清空所有调用日志吗？此操作不可恢复。')) return;
+  const r=await api('/api/logs',{method:'DELETE'});
+  toast(r.message); loadLogs(); loadDashboard();
+}
+
+/* 初始化 */
+(async()=>{ await loadConfig(); await loadDashboard(); })();
+</script>
+</body>
+</html>

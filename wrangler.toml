@@ -1,0 +1,15 @@
+name = "cf-ai-panel-pages"
+pages_build_output_dir = "./public"
+compatibility_date = "2026-12-22"
+
+# 说明：本文件只声明 Pages 项目基本信息。
+# 凭证（CF_ACCOUNT_ID / CF_API_TOKEN）请在控制台 Settings → Environment variables 中配置，
+# 或用 npx wrangler pages secret put 设置，切勿写入本文件。
+
+# 可选：日志持久化 KV 绑定（不配置时日志仅存于内存）
+# 控制台配置方式：Settings → Bindings → Add → KV namespace，变量名填 PANEL_LOGS
+# 若希望通过本文件管理绑定，先执行 npx wrangler kv namespace create PANEL_LOGS，
+# 再把返回的 id 填入下方并取消注释：
+# [[kv_namespaces]]
+# binding = "PANEL_LOGS"
+# id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
